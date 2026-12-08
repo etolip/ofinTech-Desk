@@ -258,6 +258,41 @@ class Knowledge:
             params.append(collection_id)
         return self.engine.db.all(sql + " ORDER BY d.created_at DESC LIMIT 2000", params)
 
+    async def _try_vision(self, ws_id: str, doc: dict[str, Any], data: bytes) -> tuple[list[Section], dict[str, Any] | None]:
+        from .extract import IMAGES, _clean, extension
+        from .vision import extract_images_with_vision, pdf_images_for_vision, prepare_image
+
+        ext = extension(doc["name"])
+        if ext not in IMAGES and ext != ".pdf":
+            return [], None
+        if ext == ".pdf":
+            # Skip vision when the PDF already carries a readable text layer
+            try:
+                import io
+                from pypdf import PdfReader
+                reader = PdfReader(io.BytesIO(data))
+                if any((p.extract_text() or "").strip() for p in reader.pages[:5]):
+                    return [], None
+            except Exception:
+                return [], None
+        workspace = self.engine.db.one("SELECT * FROM workspaces WHERE id = ?", (ws_id,))
+        if workspace is None:
+            return [], None
+        try:
+            if ext in IMAGES:
+                img = await asyncio.to_thread(prepare_image, data)
+                pages_in = [(1, [img])]
+            else:
+                pages_in = await asyncio.to_thread(pdf_images_for_vision, data)
+            if not pages_in:
+                return [], None
+            page_texts, invoice_data = await extract_images_with_vision(self.engine, workspace, pages_in)
+        except Exception as exc:
+            log.info("vision extraction skipped for %s (%s); falling back to text/OCR", doc["id"], type(exc).__name__)
+            return [], None
+        sections = [Section(_clean(txt), page=pno, heading="Vision") for pno, txt in page_texts if _clean(txt)]
+        return sections, invoice_data
+
     async def process(self, ws_id: str, doc_id: str) -> None:
         db = self.engine.db
         doc = db.one("SELECT * FROM documents WHERE id = ? AND workspace_id = ?", (doc_id, ws_id))
@@ -265,17 +300,23 @@ class Knowledge:
             return
         try:
             data = await self.read_file(ws_id, doc_id)
-            sections = await asyncio.to_thread(extract, data, doc["name"])
+            sections, invoice_data = await self._try_vision(ws_id, doc, data)
+            if not sections:
+                sections = await asyncio.to_thread(extract, data, doc["name"])
             if not sections:
                 raise Invalid("No text was found in this document.", code="empty_document")
             chunks = chunk_sections(sections)
             pages = max((s.page or 0) for s in sections)  # 0 when the format has no pages (Word, text)
+            source_ref = loads(doc.get("source_ref"), {})
+            if invoice_data:
+                source_ref["vision_invoice"] = invoice_data
             with db.tx() as c:
                 c.execute("DELETE FROM doc_chunks WHERE document_id = ?", (doc_id,))
                 c.executemany("INSERT INTO doc_chunks (document_id, workspace_id, ord, page, heading, text) "
                               "VALUES (?,?,?,?,?,?)", [(doc_id, ws_id, i, p, h, t) for i, (p, h, t) in enumerate(chunks)])
                 c.execute("UPDATE documents SET status = 'indexed', error = NULL, pages = ?, chunks = ?, embedded = 0, "
-                          "updated_at = ? WHERE id = ?", (pages, len(chunks), now(), doc_id))
+                          "source_ref = ?, updated_at = ? WHERE id = ?",
+                          (pages, len(chunks), dumps(source_ref), now(), doc_id))
         except AppError as exc:
             db.execute("UPDATE documents SET status = 'failed', error = ?, updated_at = ? WHERE id = ?",
                        (exc.message, now(), doc_id))

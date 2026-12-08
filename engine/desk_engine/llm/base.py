@@ -17,21 +17,31 @@ class ToolCall:
 
 
 @dataclass
+class ImageInput:
+    mime_type: str
+    data_b64: str
+
+
+@dataclass
 class ChatMessage:
     role: Role
     content: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str | None = None
     name: str | None = None
+    images: list[ImageInput] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "role": self.role,
             "content": self.content,
             "tool_calls": [{"id": t.id, "name": t.name, "arguments": t.arguments} for t in self.tool_calls],
             "tool_call_id": self.tool_call_id,
             "name": self.name,
         }
+        if self.images:
+            d["images"] = [{"mime_type": img.mime_type, "data_b64": img.data_b64} for img in self.images]
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> ChatMessage:
@@ -41,6 +51,7 @@ class ChatMessage:
             tool_calls=[ToolCall(t["id"], t["name"], t.get("arguments") or {}) for t in d.get("tool_calls") or []],
             tool_call_id=d.get("tool_call_id"),
             name=d.get("name"),
+            images=[ImageInput(i["mime_type"], i["data_b64"]) for i in d.get("images") or []],
         )
 
 

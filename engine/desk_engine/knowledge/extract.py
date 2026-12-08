@@ -35,8 +35,9 @@ MIME = {
     ".jpeg": "image/jpeg",
     ".tif": "image/tiff",
     ".tiff": "image/tiff",
+    ".webp": "image/webp",
 }
-IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
+IMAGES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp"}
 
 
 @dataclass

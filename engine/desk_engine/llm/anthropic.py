@@ -32,7 +32,11 @@ def to_anthropic(messages: list[ChatMessage]) -> tuple[str, list[dict[str, Any]]
         if m.role == "system":
             system_parts.append(m.content)
         elif m.role == "user":
-            push("user", {"type": "text", "text": m.content or " "})
+            if m.content or not m.images:
+                push("user", {"type": "text", "text": m.content or " "})
+            for img in m.images:
+                push("user", {"type": "image", "source": {
+                    "type": "base64", "media_type": img.mime_type, "data": img.data_b64}})
         elif m.role == "assistant":
             if m.content:
                 push("assistant", {"type": "text", "text": m.content})

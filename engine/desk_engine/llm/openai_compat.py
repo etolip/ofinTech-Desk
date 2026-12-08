@@ -38,6 +38,14 @@ def to_openai_messages(messages: list[ChatMessage]) -> list[dict[str, Any]]:
             })
         elif m.role == "tool":
             out.append({"role": "tool", "tool_call_id": m.tool_call_id, "content": m.content})
+        elif m.role == "user" and m.images:
+            parts: list[dict[str, Any]] = []
+            if m.content:
+                parts.append({"type": "text", "text": m.content})
+            for img in m.images:
+                parts.append({"type": "image_url",
+                              "image_url": {"url": f"data:{img.mime_type};base64,{img.data_b64}"}})
+            out.append({"role": "user", "content": parts})
         else:
             out.append({"role": m.role, "content": m.content})
     return out

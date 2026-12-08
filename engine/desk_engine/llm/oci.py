@@ -90,6 +90,12 @@ def to_generic(messages: list[ChatMessage]) -> list[dict[str, Any]]:
                                        "arguments": json.dumps(t.arguments)} for t in m.tool_calls]})
         elif m.role == "tool":
             out.append({"role": "TOOL", "toolCallId": m.tool_call_id, "content": _text(m.content or " ")})
+        elif m.role == "user" and m.images:
+            parts: list[dict[str, Any]] = _text(m.content or " ")
+            for img in m.images:
+                parts.append({"type": "IMAGE", "source": {
+                    "type": "BASE64", "mediaType": img.mime_type, "data": img.data_b64}})
+            out.append({"role": "USER", "content": parts})
         else:
             out.append({"role": m.role.upper(), "content": _text(m.content or " ")})
     return out
